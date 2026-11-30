@@ -5,15 +5,44 @@ import check_ec2
 import check_rds
 import check_s3
 
+def run_check(check_name, check_function, empty_result):
+    try:
+        return check_function()
+
+    except Exception as error:
+        print(f"{check_name} check failed: {error}")
+
+        result = empty_result.copy()
+        result["errors"] = [str(error)]
+
+        return result
 
 def lambda_handler(event, context):
 
     result = {
-                    'checking_iam' : check_iam.check_iam_mfa(),
-                    'checking_ec2' : check_ec2.check_ec2_sg(),
-                    'checking_s3' : check_s3.check_public_buckets(),
-                    'checking_rds' : check_rds.check_rds_encryption()
-            }
+                'checking_iam': run_check(
+                    "IAM",
+                    check_iam.check_iam_mfa,
+                    {'NO_MFA_Users': [], 'errors': []}
+                ),
+
+                'checking_ec2': run_check(
+                    "EC2",
+                    check_ec2.check_ec2_sg,
+                    {'Security_Group': [], 'All_Traffic': [], 'errors': []}
+                ),
+
+                'checking_s3': run_check(
+                    "S3",
+                    check_s3.check_public_buckets,
+                    {'Public_bucket': [], 'errors': []}
+                ),
+
+                'checking_rds': run_check(
+                    "RDS",
+                    check_rds.check_rds_encryption,
+                    {'RDS_unencrypted': [], 'Publicly_Accesible': [], 'errors': []}
+                )}
     
     findings = {
         'IAM': result['checking_iam']['NO_MFA_Users'],
@@ -59,6 +88,6 @@ def lambda_handler(event, context):
         print("Security scan completed successfully. No findings or errors.")
     return result
        
-    
+
 if __name__ == "__main__":
     result = lambda_handler({}, None)

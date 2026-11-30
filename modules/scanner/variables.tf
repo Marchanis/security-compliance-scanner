@@ -29,3 +29,13 @@ variable "permissions_boundary_arn" {
   type        = string
   default     = null
 }
+
+variable "schedule_state" {
+  description = "Whether the weekly security scan schedule is enabled or disabled"
+  type        = string
+
+  validation {
+    condition     = contains(["ENABLED", "DISABLED"], var.schedule_state)
+    error_message = "schedule_state must be ENABLED or DISABLED."
+  }
+}
