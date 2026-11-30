@@ -5,12 +5,17 @@ from botocore.exceptions import ClientError
 
 def test_flags_only_public_bucket():
     fake_s3 = MagicMock()
-    fake_s3.list_buckets.return_value = {
-        'Buckets': [
-            {'Name': 'bucket-one', 'CreationDate': '2024-01-01'},
-            {'Name': 'bucket-two', 'CreationDate': '2024-01-01'},
-        ]
-    }
+    fake_paginator = MagicMock()
+    fake_paginator.paginate.return_value = [
+        {
+            'Buckets': [
+                {'Name': 'bucket-one', 'CreationDate': '2024-01-01'},
+                {'Name': 'bucket-two', 'CreationDate': '2024-01-01'},
+            ]
+        }
+    ]
+
+    fake_s3.get_paginator.return_value = fake_paginator
 
     def fake_status(Bucket):
         return {'PolicyStatus': {'IsPublic': Bucket == 'bucket-one'}}
@@ -22,16 +27,16 @@ def test_flags_only_public_bucket():
 
 
     assert result == {'Public_bucket':  [{'Name': 'bucket-one', 'CreationDate': '2024-01-01', 'BucketArn': 'arn:aws:s3:::bucket-one'}],
+                      'Public_bucket_ACL': [],
                       'errors': []}
 
     assert len(result['Public_bucket']) == 1
-    
-
 
 def test_list_buckets_error():
     fake_s3 = MagicMock()
+    fake_paginator = MagicMock()
 
-    fake_s3.list_buckets.side_effect = ClientError(
+    fake_paginator.paginate.side_effect = ClientError(
         {
             'Error': {
                 'Code': 'AccessDenied',
@@ -41,23 +46,29 @@ def test_list_buckets_error():
         'ListBuckets'
     )
 
+    fake_s3.get_paginator.return_value = fake_paginator
+
     with patch('check_s3.boto3.client', return_value=fake_s3):
         result = check_public_buckets()
 
     assert result['Public_bucket'] == []
     assert 'errors' in result
     assert 'AccessDenied' in result['errors'][0]
-    
-    
+
 def test_bucket_policy_error():
     fake_s3 = MagicMock()
+    fake_paginator = MagicMock()
 
-    fake_s3.list_buckets.return_value = {
-        'Buckets': [
-            {'Name': 'bucket-one', 'CreationDate': '2024-01-01'},
-            {'Name': 'bucket-two', 'CreationDate': '2024-01-01'}
-        ]
-    }
+    fake_paginator.paginate.return_value = [
+        {
+            'Buckets': [
+                {'Name': 'bucket-one', 'CreationDate': '2024-01-01'},
+                {'Name': 'bucket-two', 'CreationDate': '2024-01-01'}
+            ]
+        }
+    ]
+
+    fake_s3.get_paginator.return_value = fake_paginator
 
     def fake_status(Bucket):
         if Bucket == 'bucket-two':
@@ -80,3 +91,197 @@ def test_bucket_policy_error():
 
     assert len(result['Public_bucket']) == 1
     assert result['Public_bucket'][0]['Name'] == 'bucket-one'
+    assert len(result['errors']) == 1
+    assert 'AccessDenied' in result['errors'][0]
+
+def test_checks_buckets_across_multiple_pages():
+    fake_s3 = MagicMock()
+    fake_paginator = MagicMock()
+
+    fake_paginator.paginate.return_value = [
+        {
+            'Buckets': [
+                {'Name': 'bucket-one', 'CreationDate': '2024-01-01'}
+            ]
+        },
+        {
+            'Buckets': [
+                {'Name': 'bucket-two', 'CreationDate': '2024-01-02'}
+            ]
+        }
+    ]
+
+    fake_s3.get_paginator.return_value = fake_paginator
+
+    fake_s3.get_bucket_policy_status.return_value = {
+        'PolicyStatus': {'IsPublic': True}
+    }
+
+    with patch('check_s3.boto3.client', return_value=fake_s3):
+        result = check_public_buckets()
+
+    assert len(result['Public_bucket']) == 2
+
+    bucket_names = [
+        bucket['Name'] for bucket in result['Public_bucket']
+    ]
+
+    assert bucket_names == ['bucket-one', 'bucket-two']
+    assert fake_s3.get_bucket_policy_status.call_count == 2
+    assert result['errors'] == []
+
+def test_detects_public_bucket_acl():
+    with patch('check_s3.boto3.client') as mock_client:
+        s3_mock = mock_client.return_value
+
+        paginator = MagicMock()
+        paginator.paginate.return_value = [{
+            'Buckets': [{
+                'Name': 'public-acl-bucket',
+                'CreationDate': '2026-01-01'
+            }]
+        }]
+        s3_mock.get_paginator.return_value = paginator
+
+        s3_mock.get_bucket_policy_status.side_effect = ClientError(
+            {'Error': {'Code': 'NoSuchBucketPolicy'}},
+            'GetBucketPolicyStatus'
+        )
+
+        s3_mock.get_bucket_acl.return_value = {
+            'Grants': [{
+                'Grantee': {
+                    'Type': 'Group',
+                    'URI': 'http://acs.amazonaws.com/groups/global/AllUsers'
+                },
+                'Permission': 'READ'
+            }]
+        }
+
+        result = check_public_buckets()
+
+        assert len(result['Public_bucket_ACL']) == 1
+        assert result['Public_bucket_ACL'][0]['Name'] == 'public-acl-bucket'
+        assert result['Public_bucket_ACL'][0]['Permission'] == 'READ'
+        assert result['errors'] == []
+        
+def test_detects_authenticated_users_acl():
+    with patch('check_s3.boto3.client') as mock_client:
+        s3_mock = mock_client.return_value
+
+        paginator = MagicMock()
+        paginator.paginate.return_value = [{
+            'Buckets': [{
+                'Name': 'authenticated-acl-bucket',
+                'CreationDate': '2026-01-01'
+            }]
+        }]
+        s3_mock.get_paginator.return_value = paginator
+
+        s3_mock.get_bucket_policy_status.side_effect = ClientError(
+            {'Error': {'Code': 'NoSuchBucketPolicy'}},
+            'GetBucketPolicyStatus'
+        )
+
+        s3_mock.get_bucket_acl.return_value = {
+            'Grants': [{
+                'Grantee': {
+                    'Type': 'Group',
+                    'URI': 'http://acs.amazonaws.com/groups/global/AuthenticatedUsers'
+                },
+                'Permission': 'READ'
+            }]
+        }
+
+        result = check_public_buckets()
+
+        assert len(result['Public_bucket_ACL']) == 1
+        assert result['Public_bucket_ACL'][0]['Name'] == 'authenticated-acl-bucket'
+        assert result['Public_bucket_ACL'][0]['Permission'] == 'READ'
+        assert result['Public_bucket_ACL'][0]['Grantee'] == (
+            'http://acs.amazonaws.com/groups/global/AuthenticatedUsers'
+        )
+        assert result['errors'] == []
+        
+def test_ignores_private_bucket_acl():
+    with patch('check_s3.boto3.client') as mock_client:
+        s3_mock = mock_client.return_value
+
+        paginator = MagicMock()
+        paginator.paginate.return_value = [{
+            'Buckets': [{
+                'Name': 'private-bucket',
+                'CreationDate': '2026-01-01'
+            }]
+        }]
+        s3_mock.get_paginator.return_value = paginator
+
+        s3_mock.get_bucket_policy_status.side_effect = ClientError(
+            {'Error': {'Code': 'NoSuchBucketPolicy'}},
+            'GetBucketPolicyStatus'
+        )
+
+        s3_mock.get_bucket_acl.return_value = {
+            'Grants': [{
+                'Grantee': {
+                    'Type': 'CanonicalUser',
+                    'ID': 'owner-canonical-id'
+                },
+                'Permission': 'FULL_CONTROL'
+            }]
+        }
+
+        result = check_public_buckets()
+
+        assert result['Public_bucket_ACL'] == []
+        assert result['errors'] == []
+    
+def test_acl_error_does_not_stop_scanning_other_buckets():
+    with patch('check_s3.boto3.client') as mock_client:
+        s3_mock = mock_client.return_value
+
+        paginator = MagicMock()
+        paginator.paginate.return_value = [{
+            'Buckets': [
+                {'Name': 'bucket-one', 'CreationDate': '2026-01-01'},
+                {'Name': 'bucket-two', 'CreationDate': '2026-01-02'}
+            ]
+        }]
+        s3_mock.get_paginator.return_value = paginator
+
+        s3_mock.get_bucket_policy_status.side_effect = ClientError(
+            {'Error': {'Code': 'NoSuchBucketPolicy'}},
+            'GetBucketPolicyStatus'
+        )
+
+        def fake_acl(Bucket):
+            if Bucket == 'bucket-one':
+                raise ClientError(
+                    {
+                        'Error': {
+                            'Code': 'AccessDenied',
+                            'Message': 'Access denied'
+                        }
+                    },
+                    'GetBucketAcl'
+                )
+
+            return {
+                'Grants': [{
+                    'Grantee': {
+                        'Type': 'Group',
+                        'URI': 'http://acs.amazonaws.com/groups/global/AllUsers'
+                    },
+                    'Permission': 'READ'
+                }]
+            }
+
+        s3_mock.get_bucket_acl.side_effect = fake_acl
+
+        result = check_public_buckets()
+
+        assert len(result['errors']) == 1
+        assert 'AccessDenied' in result['errors'][0]
+
+        assert len(result['Public_bucket_ACL']) == 1
+        assert result['Public_bucket_ACL'][0]['Name'] == 'bucket-two'
