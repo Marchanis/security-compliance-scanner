@@ -11,6 +11,7 @@ def check_public_buckets():
    
     public_bucket = []
     public_bucket_acl = []
+    public_access_block = []
     errors = []
 
     try:
@@ -63,6 +64,55 @@ def check_public_buckets():
                     )
                     errors.append(error)
                     print(error)
+                try:
+                    block_response = s3.get_public_access_block(
+                        Bucket=bucket['Name']
+                    )
+
+                    configuration = block_response[
+                        'PublicAccessBlockConfiguration'
+                    ]
+
+                    required_settings = [
+                        'BlockPublicAcls',
+                        'IgnorePublicAcls',
+                        'BlockPublicPolicy',
+                        'RestrictPublicBuckets'
+                    ]
+
+                    missing_settings = [
+                        setting
+                        for setting in required_settings
+                        if not configuration.get(setting, False)
+                    ]
+
+                    if missing_settings:
+                        public_access_block.append({
+                            'Name': bucket['Name'],
+                            'MissingSettings': missing_settings
+                        })
+
+                except ClientError as e:
+                    error_code = e.response['Error']['Code']
+
+                    if error_code == 'NoSuchPublicAccessBlockConfiguration':
+                        public_access_block.append({
+                            'Name': bucket['Name'],
+                            'MissingSettings': [
+                                'BlockPublicAcls',
+                                'IgnorePublicAcls',
+                                'BlockPublicPolicy',
+                                'RestrictPublicBuckets'
+                            ],
+                            'Status': 'NotConfigured'
+                        })
+                    else:
+                        error = (
+                            f"Could not check Block Public Access for "
+                            f"bucket {bucket['Name']}: {e}"
+                        )
+                        errors.append(error)
+                        print(error)
 
     except ClientError as e:
         errors.append(f"Could not list S3 buckets: {e}")
@@ -71,6 +121,7 @@ def check_public_buckets():
     result = {
         'Public_bucket': public_bucket,
         'Public_bucket_ACL': public_bucket_acl,
+        'Public_access_block': public_access_block,
         'errors': errors
     }
 

@@ -48,7 +48,6 @@ resource "aws_iam_role_policy" "artifact_role" {
 resource "aws_iam_role_policy" "ci_environment_state_access" {
   name = "ci-environment-state-access"
   role = aws_iam_role.github_actions_ci.id
-
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
@@ -705,7 +704,9 @@ resource "aws_iam_policy" "dev_lambda_boundary" {
       {
         Effect = "Allow"
         Action = [
-          "s3:GetBucketPolicyStatus"
+          "s3:GetBucketPolicyStatus",
+          "s3:GetBucketAcl",
+          "s3:GetBucketPublicAccessBlock"
         ]
         Resource = "*"
 
@@ -783,7 +784,9 @@ resource "aws_iam_policy" "production_lambda_boundary" {
       {
         Effect = "Allow"
         Action = [
-          "s3:GetBucketPolicyStatus"
+          "s3:GetBucketPolicyStatus",
+          "s3:GetBucketAcl",
+          "s3:GetBucketPublicAccessBlock"
         ]
         Resource = "*"
 
