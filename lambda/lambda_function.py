@@ -35,7 +35,12 @@ def lambda_handler(event, context):
                 'checking_s3': run_check(
                     "S3",
                     check_s3.check_public_buckets,
-                    {'Public_bucket': [], 'errors': []}
+                    {
+                        'Public_bucket': [],
+                        'Public_bucket_ACL': [],
+                        'Public_access_block': [],
+                        'errors': []
+                    }
                 ),
 
                 'checking_rds': run_check(
@@ -48,7 +53,9 @@ def lambda_handler(event, context):
         'IAM': result['checking_iam']['NO_MFA_Users'],
         'EC2_SSH': result['checking_ec2']['Security_Group'],
         'EC2_All_Traffic': result['checking_ec2']['All_Traffic'],
-        'S3': result['checking_s3']['Public_bucket'],
+        'S3_Public_Policy': result['checking_s3']['Public_bucket'],
+        'S3_Public_ACL': result['checking_s3']['Public_bucket_ACL'],
+        'S3_Block_Public_Access': result['checking_s3']['Public_access_block'],
         'RDS_Unencrypted': result['checking_rds']['RDS_unencrypted'],
         'RDS_Public': result['checking_rds']['Publicly_Accesible']
     }
