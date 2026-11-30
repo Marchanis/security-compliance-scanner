@@ -27,10 +27,12 @@ resource "aws_iam_role_policy" "custom_policy" {
         Action = [
           "s3:ListAllMyBuckets",
           "s3:GetBucketPolicyStatus",
+          "s3:GetBucketAcl",
+          "s3:GetBucketPublicAccessBlock",
           "ec2:DescribeSecurityGroups",
           "rds:DescribeDBInstances",
           "iam:ListUsers",
-          "iam:ListMFADevices"
+          "iam:ListMFADevices",
         ]
         Effect   = "Allow"
         Resource = "*"

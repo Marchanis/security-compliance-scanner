@@ -28,6 +28,7 @@ def test_flags_only_public_bucket():
 
     assert result == {'Public_bucket':  [{'Name': 'bucket-one', 'CreationDate': '2024-01-01', 'BucketArn': 'arn:aws:s3:::bucket-one'}],
                       'Public_bucket_ACL': [],
+                      'Public_access_block': [],
                       'errors': []}
 
     assert len(result['Public_bucket']) == 1
@@ -285,3 +286,147 @@ def test_acl_error_does_not_stop_scanning_other_buckets():
 
         assert len(result['Public_bucket_ACL']) == 1
         assert result['Public_bucket_ACL'][0]['Name'] == 'bucket-two'
+
+def test_ignores_bucket_with_all_block_public_access_settings_enabled():
+    with patch('check_s3.boto3.client') as mock_client:
+        s3_mock = mock_client.return_value
+
+        paginator = MagicMock()
+        paginator.paginate.return_value = [{
+            'Buckets': [{
+                'Name': 'protected-bucket',
+                'CreationDate': '2026-01-01'
+            }]
+        }]
+        s3_mock.get_paginator.return_value = paginator
+
+        s3_mock.get_bucket_policy_status.side_effect = ClientError(
+            {'Error': {'Code': 'NoSuchBucketPolicy'}},
+            'GetBucketPolicyStatus'
+        )
+
+        s3_mock.get_bucket_acl.return_value = {'Grants': []}
+
+        s3_mock.get_public_access_block.return_value = {
+            'PublicAccessBlockConfiguration': {
+                'BlockPublicAcls': True,
+                'IgnorePublicAcls': True,
+                'BlockPublicPolicy': True,
+                'RestrictPublicBuckets': True
+            }
+        }
+
+        result = check_public_buckets()
+
+        assert result['Public_access_block'] == []
+        assert result['errors'] == []
+def test_detects_disabled_block_public_access_setting():
+    with patch('check_s3.boto3.client') as mock_client:
+        s3_mock = mock_client.return_value
+
+        paginator = MagicMock()
+        paginator.paginate.return_value = [{
+            'Buckets': [{
+                'Name': 'incomplete-bucket',
+                'CreationDate': '2026-01-01'
+            }]
+        }]
+        s3_mock.get_paginator.return_value = paginator
+
+        s3_mock.get_bucket_policy_status.side_effect = ClientError(
+            {'Error': {'Code': 'NoSuchBucketPolicy'}},
+            'GetBucketPolicyStatus'
+        )
+
+        s3_mock.get_bucket_acl.return_value = {'Grants': []}
+
+        s3_mock.get_public_access_block.return_value = {
+            'PublicAccessBlockConfiguration': {
+                'BlockPublicAcls': True,
+                'IgnorePublicAcls': True,
+                'BlockPublicPolicy': False,
+                'RestrictPublicBuckets': True
+            }
+        }
+
+        result = check_public_buckets()
+
+        assert len(result['Public_access_block']) == 1
+        assert result['Public_access_block'][0]['Name'] == 'incomplete-bucket'
+        assert result['Public_access_block'][0]['MissingSettings'] == [
+            'BlockPublicPolicy'
+        ]
+        assert result['errors'] == []
+
+def test_detects_missing_block_public_access_configuration():
+    with patch('check_s3.boto3.client') as mock_client:
+        s3_mock = mock_client.return_value
+
+        paginator = MagicMock()
+        paginator.paginate.return_value = [{
+            'Buckets': [{
+                'Name': 'unconfigured-bucket',
+                'CreationDate': '2026-01-01'
+            }]
+        }]
+        s3_mock.get_paginator.return_value = paginator
+
+        s3_mock.get_bucket_policy_status.side_effect = ClientError(
+            {'Error': {'Code': 'NoSuchBucketPolicy'}},
+            'GetBucketPolicyStatus'
+        )
+
+        s3_mock.get_bucket_acl.return_value = {'Grants': []}
+
+        s3_mock.get_public_access_block.side_effect = ClientError(
+            {
+                'Error': {
+                    'Code': 'NoSuchPublicAccessBlockConfiguration',
+                    'Message': 'Configuration not found'
+                }
+            },
+            'GetPublicAccessBlock'
+        )
+
+        result = check_public_buckets()
+
+        assert len(result['Public_access_block']) == 1
+        assert result['Public_access_block'][0]['Name'] == 'unconfigured-bucket'
+        assert result['Public_access_block'][0]['Status'] == 'NotConfigured'
+        assert result['errors'] == []
+
+def test_block_public_access_error_is_recorded():
+    with patch('check_s3.boto3.client') as mock_client:
+        s3_mock = mock_client.return_value
+
+        paginator = MagicMock()
+        paginator.paginate.return_value = [{
+            'Buckets': [{
+                'Name': 'restricted-bucket',
+                'CreationDate': '2026-01-01'
+            }]
+        }]
+        s3_mock.get_paginator.return_value = paginator
+
+        s3_mock.get_bucket_policy_status.side_effect = ClientError(
+            {'Error': {'Code': 'NoSuchBucketPolicy'}},
+            'GetBucketPolicyStatus'
+        )
+
+        s3_mock.get_bucket_acl.return_value = {'Grants': []}
+
+        s3_mock.get_public_access_block.side_effect = ClientError(
+            {
+                'Error': {
+                    'Code': 'AccessDenied',
+                    'Message': 'Access denied'
+                }
+            },
+            'GetPublicAccessBlock'
+        )
+
+        result = check_public_buckets()
+
+        assert result['Public_access_block'] == []
+        assert len(result['errors']) == 1
+        assert 'AccessDenied' in result['errors'][0]
