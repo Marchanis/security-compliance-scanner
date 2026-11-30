@@ -572,19 +572,30 @@ resource "aws_iam_role_policy" "foundation_deployment_role_management" {
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
-      {
-        Sid    = "ManageDeploymentRolePolicies"
-        Effect = "Allow"
-        Action = [
-          "iam:PutRolePolicy",
-          "iam:DeleteRolePolicy"
-        ]
-        Resource = [
-          "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/security-compliance-scanner-dev-deployment",
-          "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/security-compliance-scanner-production-deployment"
-        ]
-      }
+  {
+    Sid    = "ManageDeploymentRolePolicies"
+    Effect = "Allow"
+    Action = [
+      "iam:PutRolePolicy",
+      "iam:DeleteRolePolicy"
     ]
+    Resource = [
+      "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/security-compliance-scanner-dev-deployment",
+      "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/security-compliance-scanner-production-deployment"
+    ]
+  },
+  {
+    Sid    = "ManageLambdaBoundaryVersions"
+    Effect = "Allow"
+    Action = [
+      "iam:CreatePolicyVersion"
+    ]
+    Resource = [
+      "arn:aws:iam::${data.aws_caller_identity.current.account_id}:policy/security-compliance-scanner-dev-lambda-boundary",
+      "arn:aws:iam::${data.aws_caller_identity.current.account_id}:policy/security-compliance-scanner-production-lambda-boundary"
+    ]
+  }
+]
   })
 }
 
