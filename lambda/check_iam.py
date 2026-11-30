@@ -31,7 +31,7 @@ def check_iam_mfa():
                     'UserName': user['UserName'],
                     'UserId': user['UserId'],
                     'Arn': user['Arn'],
-                    'CreateDate': user['CreateDate']
+                    'CreateDate': str(user['CreateDate'])
                 })
         except ClientError as e:
             error = f"Username {user['UserName']} failed: {e}"
