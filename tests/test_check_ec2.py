@@ -127,3 +127,46 @@ def test_detects_public_rdp_access_ipv6():
     assert len(result['Security_Group']) == 1
     assert result['Security_Group'][0]['GroupId'] == 'sg-ipv6'
     assert result['Security_Group'][0]['CidrIpv6'] == '::/0'
+    
+def test_checks_security_groups_across_multiple_pages():
+    fake_ec2 = MagicMock()
+
+    fake_ec2.get_paginator.return_value.paginate.return_value = [
+        {
+            'SecurityGroups': [
+                {
+                    'GroupId': 'sg-private',
+                    'GroupName': 'private-group',
+                    'IpPermissions': []
+                }
+            ]
+        },
+        {
+            'SecurityGroups': [
+                {
+                    'GroupId': 'sg-public',
+                    'GroupName': 'public-ssh',
+                    'IpPermissions': [
+                        {
+                            'IpProtocol': 'tcp',
+                            'FromPort': 22,
+                            'ToPort': 22,
+                            'IpRanges': [
+                                {'CidrIp': '0.0.0.0/0'}
+                            ]
+                        }
+                    ]
+                }
+            ]
+        }
+    ]
+
+    with patch('check_ec2.boto3.client', return_value=fake_ec2):
+        result = check_ec2_sg()
+
+    assert len(result['Security_Group']) == 1
+    assert result['Security_Group'][0]['GroupId'] == 'sg-public'
+
+    fake_ec2.get_paginator.assert_called_once_with(
+        'describe_security_groups'
+    )
