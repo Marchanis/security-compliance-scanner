@@ -5,6 +5,7 @@ import check_ec2
 import check_rds
 import check_s3
 import region_utils
+import json
 
 def run_check(check_name, check_function, empty_result):
     try:
@@ -118,10 +119,14 @@ def lambda_handler(event, context):
     sns = boto3.client('sns')
 
     if has_findings or has_errors:
-        message = str({
-            'findings': findings,
-            'errors': errors
-        })
+        message = json.dumps(
+            {
+                'findings': findings,
+                'errors': errors
+            },
+            indent=2,
+            default=str
+        )
 
         if has_findings and has_errors:
             subject = 'Security Scanner: Findings and Errors'
