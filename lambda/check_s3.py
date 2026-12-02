@@ -27,7 +27,7 @@ def check_public_buckets():
                     if policy_status['PolicyStatus']['IsPublic']:
                         public_bucket.append({
                             'Name': bucket['Name'],
-                            'CreationDate': bucket['CreationDate'],
+                            'CreationDate': str(bucket['CreationDate']),
                             'BucketArn': f"arn:aws:s3:::{bucket['Name']}"
                         })
 
