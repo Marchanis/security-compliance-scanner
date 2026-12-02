@@ -1,5 +1,6 @@
 from unittest.mock import patch, MagicMock
 from lambda_function import lambda_handler, run_regional_checks
+import json
 
 
 def test_lambda_handler_runs_checks_and_publishes_sns():
@@ -54,6 +55,9 @@ def test_lambda_handler_runs_checks_and_publishes_sns():
         regions_mock.assert_called_once()
 
         fake_sns.publish.assert_called_once()
+        message = fake_sns.publish.call_args.kwargs['Message']
+        parsed = json.loads(message)
+        assert parsed['findings']['S3_Public_Policy'][0]['Name'] == 'test-bucket'
 
 
 def test_lambda_handler_continues_when_s3_check_crashes():
