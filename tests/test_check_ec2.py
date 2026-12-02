@@ -170,3 +170,17 @@ def test_checks_security_groups_across_multiple_pages():
     fake_ec2.get_paginator.assert_called_once_with(
         'describe_security_groups'
     )
+
+def test_check_ec2_uses_requested_region():
+    fake_ec2 = MagicMock()
+    fake_ec2.get_paginator.return_value.paginate.return_value = [
+        {"SecurityGroups": []}
+    ]
+
+    with patch("check_ec2.boto3.client", return_value=fake_ec2) as mock_client:
+        check_ec2_sg(region_name="eu-west-1")
+
+    mock_client.assert_called_once_with(
+        "ec2",
+        region_name="eu-west-1"
+    )

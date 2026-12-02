@@ -3,8 +3,8 @@ import boto3
 from botocore.exceptions import ClientError
 
 
-def check_rds_encryption():
-    rds = boto3.client("rds")
+def check_rds_encryption(region_name=None):
+    rds = boto3.client("rds", region_name=region_name)
 
     rds_unencrypted = []
     publicly_accessible = []

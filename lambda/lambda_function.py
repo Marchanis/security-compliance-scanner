@@ -4,6 +4,7 @@ import check_iam
 import check_ec2
 import check_rds
 import check_s3
+import region_utils
 
 def run_check(check_name, check_function, empty_result):
     try:
@@ -17,8 +18,40 @@ def run_check(check_name, check_function, empty_result):
 
         return result
 
-def lambda_handler(event, context):
+def run_regional_checks(check_name, check_function, regions, empty_result):
+    result = {
+        key: [] for key in empty_result
+    }
 
+    for region in regions:
+        region_result = run_check(
+            f"{check_name} ({region})",
+            lambda region=region: check_function(region_name=region),
+            empty_result
+        )
+
+        for key in empty_result:
+            if key == "errors":
+                result["errors"].extend(
+                    f"{region}: {error}"
+                    for error in region_result["errors"]
+                )
+            else:
+                result[key].extend(
+                    {**finding, "Region": region}
+                    for finding in region_result[key]
+                )
+
+    return result
+
+def lambda_handler(event, context):
+    try:
+        regions = region_utils.get_enabled_regions()
+        region_discovery_errors = []
+    except Exception as error:
+        print(f"Region discovery failed: {error}")
+        regions = []
+        region_discovery_errors = [str(error)]
     result = {
                 'checking_iam': run_check(
                     "IAM",
@@ -26,10 +59,15 @@ def lambda_handler(event, context):
                     {'NO_MFA_Users': [], 'errors': []}
                 ),
 
-                'checking_ec2': run_check(
+                'checking_ec2': run_regional_checks(
                     "EC2",
                     check_ec2.check_ec2_sg,
-                    {'Security_Group': [], 'All_Traffic': [], 'errors': []}
+                    regions,
+                    {
+                        'Security_Group': [],
+                        'All_Traffic': [],
+                        'errors': []
+                    }
                 ),
 
                 'checking_s3': run_check(
@@ -43,10 +81,15 @@ def lambda_handler(event, context):
                     }
                 ),
 
-                'checking_rds': run_check(
+                'checking_rds': run_regional_checks(
                     "RDS",
                     check_rds.check_rds_encryption,
-                    {'RDS_unencrypted': [], 'Publicly_Accesible': [], 'errors': []}
+                    regions,
+                    {
+                        'RDS_unencrypted': [],
+                        'Publicly_Accesible': [],
+                        'errors': []
+                    }
                 )}
     
     findings = {
@@ -63,7 +106,8 @@ def lambda_handler(event, context):
         'IAM': result['checking_iam']['errors'],
         'EC2': result['checking_ec2']['errors'],
         'S3': result['checking_s3']['errors'],
-        'RDS': result['checking_rds']['errors']
+        'RDS': result['checking_rds']['errors'],
+        'Region_Discovery': region_discovery_errors,
     }
   
     has_findings = any(findings.values())

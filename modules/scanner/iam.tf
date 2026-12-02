@@ -30,6 +30,7 @@ resource "aws_iam_role_policy" "custom_policy" {
           "s3:GetBucketAcl",
           "s3:GetBucketPublicAccessBlock",
           "ec2:DescribeSecurityGroups",
+          "ec2:DescribeRegions",
           "rds:DescribeDBInstances",
           "iam:ListUsers",
           "iam:ListMFADevices",
