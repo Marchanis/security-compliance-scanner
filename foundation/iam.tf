@@ -726,7 +726,8 @@ resource "aws_iam_policy" "dev_lambda_boundary" {
       {
         Effect = "Allow"
         Action = [
-          "ec2:DescribeSecurityGroups"
+          "ec2:DescribeSecurityGroups",
+          "ec2:DescribeRegions",
         ]
         Resource = "*"
 
@@ -806,7 +807,8 @@ resource "aws_iam_policy" "production_lambda_boundary" {
       {
         Effect = "Allow"
         Action = [
-          "ec2:DescribeSecurityGroups"
+          "ec2:DescribeSecurityGroups",
+          "ec2:DescribeRegions",
         ]
         Resource = "*"
 

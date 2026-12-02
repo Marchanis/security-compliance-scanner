@@ -77,3 +77,17 @@ def test_unencrypted_and_public_rds_on_every_page():
     assert result["Publicly_Accesible"][1]["DBInstanceIdentifier"] == "database-three"
 
     fake_rds.get_paginator.assert_called_once_with("describe_db_instances")
+
+def test_check_rds_uses_requested_region():
+    fake_rds = MagicMock()
+    fake_rds.get_paginator.return_value.paginate.return_value = [
+        {"DBInstances": []}
+    ]
+
+    with patch("check_rds.boto3.client", return_value=fake_rds) as mock_client:
+        check_rds_encryption(region_name="eu-west-1")
+
+    mock_client.assert_called_once_with(
+        "rds",
+        region_name="eu-west-1"
+    )

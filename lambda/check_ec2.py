@@ -4,8 +4,8 @@ from botocore.exceptions import ClientError
 
 RISKY_PORTS = [22, 3389, 5432]
 
-def check_ec2_sg():
-    ec2 = boto3.client('ec2')
+def check_ec2_sg(region_name=None):
+    ec2 = boto3.client('ec2', region_name=region_name)
 
     try:
         paginator = ec2.get_paginator('describe_security_groups')
