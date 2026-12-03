@@ -96,7 +96,7 @@ def lambda_handler(event, context):
     
     findings = {
         'IAM': result['checking_iam']['NO_MFA_Users'],
-        'EC2_SSH': result['checking_ec2']['Security_Group'],
+        'EC2_Risky_Ports': result['checking_ec2']['Security_Group'],
         'EC2_All_Traffic': result['checking_ec2']['All_Traffic'],
         'EC2_Wide_Port_Range': result['checking_ec2']['Wide_Port_Range'],
         'S3_Public_Policy': result['checking_s3']['Public_bucket'],
