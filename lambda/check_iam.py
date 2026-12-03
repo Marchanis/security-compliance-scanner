@@ -24,17 +24,33 @@ def check_iam_mfa():
     errors = []
 
     for user in all_users:
+        username = user['UserName']
+
         try:
-            no_mfa_users = iam.list_mfa_devices(UserName=user['UserName'])
-            if not no_mfa_users['MFADevices']:
+            iam.get_login_profile(UserName=username)
+
+        except ClientError as e:
+            if e.response['Error']['Code'] == 'NoSuchEntity':
+                continue
+
+            error = f"Username {username} failed: {e}"
+            errors.append(error)
+            print(error)
+            continue
+
+        try:
+            mfa_devices = iam.list_mfa_devices(UserName=username)
+
+            if not mfa_devices['MFADevices']:
                 no_mfa_user.append({
-                    'UserName': user['UserName'],
+                    'UserName': username,
                     'UserId': user['UserId'],
                     'Arn': user['Arn'],
                     'CreateDate': str(user['CreateDate'])
                 })
+
         except ClientError as e:
-            error = f"Username {user['UserName']} failed: {e}"
+            error = f"Username {username} failed: {e}"
             errors.append(error)
             print(error)
 

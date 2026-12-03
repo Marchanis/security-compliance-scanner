@@ -34,6 +34,7 @@ resource "aws_iam_role_policy" "custom_policy" {
           "rds:DescribeDBInstances",
           "iam:ListUsers",
           "iam:ListMFADevices",
+          "iam:GetLoginProfile",
         ]
         Effect   = "Allow"
         Resource = "*"
