@@ -2,6 +2,7 @@ from unittest.mock import patch, MagicMock
 from check_iam import check_iam_mfa
 import json
 from datetime import datetime
+from botocore.exceptions import ClientError
 
 def test_detects_users_without_mfa():
     fake_iam = MagicMock()
@@ -94,3 +95,29 @@ def test_result_can_be_converted_to_json():
         result = check_iam_mfa()
 
     json.dumps(result)
+
+def test_skips_users_without_console_login_profile():
+    fake_iam = MagicMock()
+
+    fake_iam.get_paginator.return_value.paginate.return_value = [{
+        'Users': [
+            {
+                'UserName': 'bob',
+                'UserId': '456',
+                'Arn': 'arn:aws:iam::123:user/bob',
+                'CreateDate': '2024-01-01'
+            }
+        ]
+    }]
+
+    fake_iam.get_login_profile.side_effect = ClientError(
+        {'Error': {'Code': 'NoSuchEntity', 'Message': 'Login profile not found'}},
+        'GetLoginProfile'
+    )
+
+    with patch('check_iam.boto3.client', return_value=fake_iam):
+        result = check_iam_mfa()
+
+    assert result['NO_MFA_Users'] == []
+    assert result['errors'] == []
+    fake_iam.list_mfa_devices.assert_not_called()
