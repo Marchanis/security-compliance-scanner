@@ -1,6 +1,8 @@
 from unittest.mock import patch, MagicMock
 from check_s3 import check_public_buckets
 from botocore.exceptions import ClientError
+import json
+from datetime import datetime, timezone
 
 
 def test_flags_only_public_bucket():
@@ -430,3 +432,47 @@ def test_block_public_access_error_is_recorded():
         assert result['Public_access_block'] == []
         assert len(result['errors']) == 1
         assert 'AccessDenied' in result['errors'][0]
+
+
+@patch('check_s3.boto3.client')
+def test_s3_creation_date_is_json_serializable(mock_boto_client):
+    mock_s3 = MagicMock()
+    mock_boto_client.return_value = mock_s3
+
+    creation_date = datetime(2026, 12, 3, tzinfo=timezone.utc)
+
+    mock_s3.get_paginator.return_value.paginate.return_value = [
+        {
+            'Buckets': [
+                {
+                    'Name': 'public-test-bucket',
+                    'CreationDate': creation_date
+                }
+            ]
+        }
+    ]
+
+    mock_s3.get_bucket_policy_status.return_value = {
+        'PolicyStatus': {'IsPublic': True}
+    }
+
+    mock_s3.get_bucket_acl.return_value = {'Grants': []}
+
+    mock_s3.get_public_access_block.return_value = {
+        'PublicAccessBlockConfiguration': {
+            'BlockPublicAcls': True,
+            'IgnorePublicAcls': True,
+            'BlockPublicPolicy': True,
+            'RestrictPublicBuckets': True
+        }
+    }
+
+    result = check_public_buckets()
+
+    serialized_result = json.dumps(result)
+
+    assert isinstance(
+        result['Public_bucket'][0]['CreationDate'],
+        str
+    )
+    assert 'public-test-bucket' in serialized_result
