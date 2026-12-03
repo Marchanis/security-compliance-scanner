@@ -263,7 +263,12 @@ def test_lambda_handler_sends_sns_for_ec2_wide_port_range_finding():
         }
 
         ec2_mock.return_value = {
-            'Security_Group': [],
+            'Security_Group': [{
+                'GroupId': 'sg-risky-test',
+                'GroupName': 'public-mysql',
+                'FromPort': 3306,
+                'CidrIp': '0.0.0.0/0'
+            }],
             'All_Traffic': [],
             'Wide_Port_Range': [{
                 'GroupId': 'sg-wide-test',
@@ -299,3 +304,4 @@ def test_lambda_handler_sends_sns_for_ec2_wide_port_range_finding():
         parsed = json.loads(message)
 
         assert parsed['findings']['EC2_Wide_Port_Range'][0]['GroupId'] == 'sg-wide-test'
+        assert parsed['findings']['EC2_Risky_Ports'][0]['GroupId'] == 'sg-risky-test'
