@@ -20,6 +20,7 @@ def test_lambda_handler_runs_checks_and_publishes_sns():
         ec2_mock.return_value = {
             'Security_Group': [],
             'All_Traffic': [],
+            'Wide_Port_Range': [],
             'errors': []
         }
         s3_mock.return_value = {
@@ -77,6 +78,7 @@ def test_lambda_handler_continues_when_s3_check_crashes():
         ec2_mock.return_value = {
             'Security_Group': [],
             'All_Traffic': [],
+            'Wide_Port_Range': [],
             'errors': []
         }
 
@@ -122,6 +124,7 @@ def test_lambda_handler_sends_sns_for_s3_acl_finding():
         ec2_mock.return_value = {
             'Security_Group': [],
             'All_Traffic': [],
+            'Wide_Port_Range': [],
             'errors': []
         }
         s3_mock.return_value = {
@@ -159,6 +162,7 @@ def test_lambda_handler_sends_sns_for_s3_block_public_access_finding():
         ec2_mock.return_value = {
             'Security_Group': [],
             'All_Traffic': [],
+            'Wide_Port_Range': [],
             'errors': []
         }
         s3_mock.return_value = {
@@ -238,3 +242,60 @@ def test_run_regional_checks_continues_after_region_failure():
 
     assert len(result["Security_Group"]) == 1
     assert result["Security_Group"][0]["Region"] == "us-east-1"
+
+
+def test_lambda_handler_sends_sns_for_ec2_wide_port_range_finding():
+
+    with patch('lambda_function.check_iam.check_iam_mfa') as iam_mock, \
+         patch('lambda_function.check_ec2.check_ec2_sg') as ec2_mock, \
+         patch('lambda_function.check_s3.check_public_buckets') as s3_mock, \
+         patch('lambda_function.check_rds.check_rds_encryption') as rds_mock, \
+         patch('lambda_function.region_utils.get_enabled_regions',
+               return_value=['us-east-1']), \
+         patch('lambda_function.boto3.client') as boto_mock, \
+         patch.dict('os.environ', {
+             'SNS_TOPIC_ARN': 'arn:aws:sns:us-east-1:123:security-alerts'
+         }):
+
+        iam_mock.return_value = {
+            'NO_MFA_Users': [],
+            'errors': []
+        }
+
+        ec2_mock.return_value = {
+            'Security_Group': [],
+            'All_Traffic': [],
+            'Wide_Port_Range': [{
+                'GroupId': 'sg-wide-test',
+                'GroupName': 'wide-port-test',
+                'FromPort': 10000,
+                'ToPort': 12000,
+                'Protocol': 'tcp',
+                'CidrIp': '0.0.0.0/0'
+            }],
+            'errors': []
+        }
+
+        s3_mock.return_value = {
+            'Public_bucket': [],
+            'Public_bucket_ACL': [],
+            'Public_access_block': [],
+            'errors': []
+        }
+
+        rds_mock.return_value = {
+            'RDS_unencrypted': [],
+            'Publicly_Accesible': [],
+            'errors': []
+        }
+
+        sns_mock = boto_mock.return_value
+
+        lambda_handler({}, None)
+
+        sns_mock.publish.assert_called_once()
+
+        message = sns_mock.publish.call_args.kwargs['Message']
+        parsed = json.loads(message)
+
+        assert parsed['findings']['EC2_Wide_Port_Range'][0]['GroupId'] == 'sg-wide-test'
