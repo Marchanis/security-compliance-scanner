@@ -2,7 +2,9 @@
 import boto3
 from botocore.exceptions import ClientError
 
-RISKY_PORTS = [22, 3389, 5432]
+RISKY_PORTS = [22, 3389, 5432, 3306, 1433, 27017, 6379]
+RISKY_UDP_PORTS = [161, 1434, 1900, 11211]
+WIDE_PORT_RANGE_THRESHOLD = 1000
 
 def check_ec2_sg(region_name=None):
     ec2 = boto3.client('ec2', region_name=region_name)
@@ -21,12 +23,13 @@ def check_ec2_sg(region_name=None):
         return {
             'Security_Group': [],
             'All_Traffic': [],
+            'Wide_Port_Range': [],
             'errors': [str(e)]
         }
 
     public_sg = []
     all_traffic = []
-    errors = []
+    wide_port_ranges = []
 
     for sg in all_sgs:
         for permission in sg["IpPermissions"]:
@@ -40,16 +43,40 @@ def check_ec2_sg(region_name=None):
                     })
                     continue
 
-                elif (
-                    permission["IpProtocol"] == "tcp"
-                    and any(permission.get("FromPort", -1) <= port <= permission.get("ToPort", -1) for port in RISKY_PORTS)
+                if (
+                    permission["IpProtocol"] in ["tcp", "udp"]
+                    and any(
+                        permission.get("FromPort", -1) <= port <= permission.get("ToPort", -1)
+                        for port in (
+                            RISKY_PORTS
+                            if permission["IpProtocol"] == "tcp"
+                            else RISKY_UDP_PORTS
+                        )
+                    )
                     and ip_range["CidrIp"] == "0.0.0.0/0"
                 ):
+
                     public_sg.append({
                         'GroupId': sg['GroupId'],
                         'FromPort': permission.get('FromPort'),
                         'CidrIp': ip_range['CidrIp'],
                         'GroupName': sg['GroupName']
+                        })
+                if (
+                    permission["IpProtocol"] in ["tcp", "udp"]
+                    and permission.get("FromPort") is not None
+                    and permission.get("ToPort") is not None
+                    and permission["ToPort"] - permission["FromPort"] + 1
+                    >= WIDE_PORT_RANGE_THRESHOLD
+                    and ip_range["CidrIp"] == "0.0.0.0/0"
+                ):
+                    wide_port_ranges.append({
+                        'GroupId': sg['GroupId'],
+                        'GroupName': sg['GroupName'],
+                        'FromPort': permission['FromPort'],
+                        'ToPort': permission['ToPort'],
+                        'Protocol': permission['IpProtocol'],
+                        'CidrIp': ip_range['CidrIp']
                     })
 
             for ip_range6 in permission.get("Ipv6Ranges", []):
@@ -60,10 +87,16 @@ def check_ec2_sg(region_name=None):
                         'CidrIpv6': ip_range6['CidrIpv6']
                     })
                     continue
-
-                elif (
-                    permission["IpProtocol"] == "tcp"
-                    and any(permission.get("FromPort", -1) <= port <= permission.get("ToPort", -1) for port in RISKY_PORTS)
+                if (
+                    permission["IpProtocol"] in ["tcp", "udp"]
+                    and any(
+                        permission.get("FromPort", -1) <= port <= permission.get("ToPort", -1)
+                        for port in (
+                            RISKY_PORTS
+                            if permission["IpProtocol"] == "tcp"
+                            else RISKY_UDP_PORTS
+                        )
+                    )
                     and ip_range6["CidrIpv6"] == "::/0"
                 ):
                     public_sg.append({
@@ -73,10 +106,28 @@ def check_ec2_sg(region_name=None):
                         'GroupName': sg['GroupName']
                     })
 
+                if (
+                    permission["IpProtocol"] in ["tcp", "udp"]
+                    and permission.get("FromPort") is not None
+                    and permission.get("ToPort") is not None
+                    and permission["ToPort"] - permission["FromPort"] + 1
+                    >= WIDE_PORT_RANGE_THRESHOLD
+                    and ip_range6["CidrIpv6"] == "::/0"
+                ):
+                    wide_port_ranges.append({
+                        'GroupId': sg['GroupId'],
+                        'GroupName': sg['GroupName'],
+                        'FromPort': permission['FromPort'],
+                        'ToPort': permission['ToPort'],
+                        'Protocol': permission['IpProtocol'],
+                        'CidrIpv6': ip_range6['CidrIpv6']
+                    })
+
     result = {
         'Security_Group': public_sg,
         'All_Traffic': all_traffic,
-        'errors': errors
+        'Wide_Port_Range': wide_port_ranges,
+        'errors': []
     }
 
     return result
