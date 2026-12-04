@@ -58,10 +58,12 @@ def check_ec2_sg(region_name=None):
 
                     public_sg.append({
                         'GroupId': sg['GroupId'],
+                        'GroupName': sg['GroupName'],
+                        'Protocol': permission['IpProtocol'],
                         'FromPort': permission.get('FromPort'),
-                        'CidrIp': ip_range['CidrIp'],
-                        'GroupName': sg['GroupName']
-                        })
+                        'ToPort': permission.get('ToPort'),
+                        'CidrIp': ip_range['CidrIp']
+                    })
                 if (
                     permission["IpProtocol"] in ["tcp", "udp"]
                     and permission.get("FromPort") is not None
@@ -101,9 +103,11 @@ def check_ec2_sg(region_name=None):
                 ):
                     public_sg.append({
                         'GroupId': sg['GroupId'],
+                        'GroupName': sg['GroupName'],
+                        'Protocol': permission['IpProtocol'],
                         'FromPort': permission.get('FromPort'),
-                        'CidrIpv6': ip_range6['CidrIpv6'],
-                        'GroupName': sg['GroupName']
+                        'ToPort': permission.get('ToPort'),
+                        'CidrIpv6': ip_range6['CidrIpv6']
                     })
 
                 if (
