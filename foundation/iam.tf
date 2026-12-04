@@ -717,7 +717,8 @@ resource "aws_iam_policy" "dev_lambda_boundary" {
         Action = [
           "s3:GetBucketPolicyStatus",
           "s3:GetBucketAcl",
-          "s3:GetBucketPublicAccessBlock"
+          "s3:GetBucketPublicAccessBlock",
+          "s3:GetAccountPublicAccessBlock"
         ]
         Resource = "*"
 
@@ -799,7 +800,8 @@ resource "aws_iam_policy" "production_lambda_boundary" {
         Action = [
           "s3:GetBucketPolicyStatus",
           "s3:GetBucketAcl",
-          "s3:GetBucketPublicAccessBlock"
+          "s3:GetBucketPublicAccessBlock",
+          "s3:GetAccountPublicAccessBlock"
         ]
         Resource = "*"
 
