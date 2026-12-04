@@ -30,6 +30,8 @@ def test_detects_public_ssh_access():
     assert len(result['Security_Group']) == 1
     assert result['Security_Group'][0]['GroupId'] == 'sg-123'
     assert result['Security_Group'][0]['FromPort'] == 22
+    assert result['Security_Group'][0]['ToPort'] == 22
+    assert result['Security_Group'][0]['Protocol'] == 'tcp'
     assert result['All_Traffic'] == []
     
     
@@ -127,6 +129,9 @@ def test_detects_public_rdp_access_ipv6():
     assert len(result['Security_Group']) == 1
     assert result['Security_Group'][0]['GroupId'] == 'sg-ipv6'
     assert result['Security_Group'][0]['CidrIpv6'] == '::/0'
+    assert result['Security_Group'][0]['Protocol'] == 'tcp'
+    assert result['Security_Group'][0]['FromPort'] == 3389
+    assert result['Security_Group'][0]['ToPort'] == 3389
     
 def test_checks_security_groups_across_multiple_pages():
     fake_ec2 = MagicMock()
@@ -287,6 +292,9 @@ def test_detects_wide_public_ipv6_port_range():
     assert len(result["Wide_Port_Range"]) == 1
     assert result["Wide_Port_Range"][0]["GroupId"] == "sg-ipv6-wide"
     assert result["Wide_Port_Range"][0]["CidrIpv6"] == "::/0"
+    assert result["Wide_Port_Range"][0]["Protocol"] == "tcp"
+    assert result["Wide_Port_Range"][0]["FromPort"] == 10000
+    assert result["Wide_Port_Range"][0]["ToPort"] == 12000
 
 
 def test_detects_wide_public_udp_port_range():
