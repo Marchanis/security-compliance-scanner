@@ -324,7 +324,33 @@ def test_ignores_bucket_with_all_block_public_access_settings_enabled():
         assert result['errors'] == []
 def test_detects_disabled_block_public_access_setting():
     with patch('check_s3.boto3.client') as mock_client:
-        s3_mock = mock_client.return_value
+        s3_mock = MagicMock()
+        sts_mock = MagicMock()
+        s3control_mock = MagicMock()
+
+        def client_factory(service, **kwargs):
+            if service == 's3':
+                return s3_mock
+            if service == 'sts':
+                return sts_mock
+            if service == 's3control':
+                return s3control_mock
+
+        mock_client.side_effect = client_factory
+
+        sts_mock.get_caller_identity.return_value = {
+            'Account': '123456789012'
+        }
+
+        s3control_mock.get_public_access_block.side_effect = ClientError(
+            {
+                'Error': {
+                    'Code': 'NoSuchPublicAccessBlockConfiguration',
+                    'Message': 'Not configured'
+                }
+            },
+            'GetPublicAccessBlock'
+        )
 
         paginator = MagicMock()
         paginator.paginate.return_value = [{
@@ -399,7 +425,33 @@ def test_detects_missing_block_public_access_configuration():
 
 def test_block_public_access_error_is_recorded():
     with patch('check_s3.boto3.client') as mock_client:
-        s3_mock = mock_client.return_value
+        s3_mock = MagicMock()
+        sts_mock = MagicMock()
+        s3control_mock = MagicMock()
+
+        def client_factory(service, **kwargs):
+            if service == 's3':
+                return s3_mock
+            if service == 'sts':
+                return sts_mock
+            if service == 's3control':
+                return s3control_mock
+
+        mock_client.side_effect = client_factory
+
+        sts_mock.get_caller_identity.return_value = {
+            'Account': '123456789012'
+        }
+
+        s3control_mock.get_public_access_block.side_effect = ClientError(
+            {
+                'Error': {
+                    'Code': 'NoSuchPublicAccessBlockConfiguration',
+                    'Message': 'Not configured'
+                }
+            },
+            'GetPublicAccessBlock'
+        )
 
         paginator = MagicMock()
         paginator.paginate.return_value = [{
@@ -476,3 +528,63 @@ def test_s3_creation_date_is_json_serializable(mock_boto_client):
         str
     )
     assert 'public-test-bucket' in serialized_result
+
+def test_account_level_bpa_prevents_false_bucket_finding():
+    with patch('check_s3.boto3.client') as mock_client:
+        s3_mock = MagicMock()
+        sts_mock = MagicMock()
+        s3control_mock = MagicMock()
+
+        def client_factory(service, **kwargs):
+            if service == 's3':
+                return s3_mock
+            if service == 'sts':
+                return sts_mock
+            if service == 's3control':
+                return s3control_mock
+
+        mock_client.side_effect = client_factory
+
+        sts_mock.get_caller_identity.return_value = {
+            'Account': '123456789012'
+        }
+
+        s3control_mock.get_public_access_block.return_value = {
+            'PublicAccessBlockConfiguration': {
+                'BlockPublicAcls': True,
+                'IgnorePublicAcls': True,
+                'BlockPublicPolicy': True,
+                'RestrictPublicBuckets': True
+            }
+        }
+
+        paginator = MagicMock()
+        paginator.paginate.return_value = [{
+            'Buckets': [{
+                'Name': 'account-protected-bucket',
+                'CreationDate': '2026-01-01'
+            }]
+        }]
+        s3_mock.get_paginator.return_value = paginator
+
+        s3_mock.get_bucket_policy_status.side_effect = ClientError(
+            {'Error': {'Code': 'NoSuchBucketPolicy'}},
+            'GetBucketPolicyStatus'
+        )
+
+        s3_mock.get_bucket_acl.return_value = {'Grants': []}
+
+        s3_mock.get_public_access_block.side_effect = ClientError(
+            {
+                'Error': {
+                    'Code': 'NoSuchPublicAccessBlockConfiguration',
+                    'Message': 'Configuration not found'
+                }
+            },
+            'GetPublicAccessBlock'
+        )
+
+        result = check_public_buckets()
+
+        assert result['Public_access_block'] == []
+        assert result['errors'] == []

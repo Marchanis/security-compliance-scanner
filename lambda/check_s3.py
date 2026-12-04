@@ -8,11 +8,38 @@ PUBLIC_ACL_GROUPS = {
 
 def check_public_buckets():
     s3 = boto3.client('s3')
-   
     public_bucket = []
     public_bucket_acl = []
     public_access_block = []
     errors = []
+    sts = boto3.client('sts')
+
+    account_id = sts.get_caller_identity()['Account']
+
+    s3control = boto3.client('s3control')
+
+    account_bpa = None
+
+    try:
+        response = s3control.get_public_access_block(
+            AccountId=account_id
+        )
+        account_bpa = response['PublicAccessBlockConfiguration']
+
+    except ClientError as e:
+        error_code = e.response['Error']['Code']
+
+        if error_code == 'NoSuchPublicAccessBlockConfiguration':
+            account_bpa = {
+                'BlockPublicAcls': False,
+                'IgnorePublicAcls': False,
+                'BlockPublicPolicy': False,
+                'RestrictPublicBuckets': False
+            }
+        else:
+            errors.append(f"Could not check account-level BPA: {e}")
+            print(errors[-1])
+
 
     try:
         paginator = s3.get_paginator('list_buckets')
@@ -64,6 +91,7 @@ def check_public_buckets():
                     )
                     errors.append(error)
                     print(error)
+                bucket_bpa_configured = True
                 try:
                     block_response = s3.get_public_access_block(
                         Bucket=bucket['Name']
@@ -73,39 +101,12 @@ def check_public_buckets():
                         'PublicAccessBlockConfiguration'
                     ]
 
-                    required_settings = [
-                        'BlockPublicAcls',
-                        'IgnorePublicAcls',
-                        'BlockPublicPolicy',
-                        'RestrictPublicBuckets'
-                    ]
-
-                    missing_settings = [
-                        setting
-                        for setting in required_settings
-                        if not configuration.get(setting, False)
-                    ]
-
-                    if missing_settings:
-                        public_access_block.append({
-                            'Name': bucket['Name'],
-                            'MissingSettings': missing_settings
-                        })
-
                 except ClientError as e:
                     error_code = e.response['Error']['Code']
 
                     if error_code == 'NoSuchPublicAccessBlockConfiguration':
-                        public_access_block.append({
-                            'Name': bucket['Name'],
-                            'MissingSettings': [
-                                'BlockPublicAcls',
-                                'IgnorePublicAcls',
-                                'BlockPublicPolicy',
-                                'RestrictPublicBuckets'
-                            ],
-                            'Status': 'NotConfigured'
-                        })
+                        configuration = {}
+                        bucket_bpa_configured = False
                     else:
                         error = (
                             f"Could not check Block Public Access for "
@@ -113,6 +114,38 @@ def check_public_buckets():
                         )
                         errors.append(error)
                         print(error)
+                        configuration = None
+
+                if configuration is not None:
+                    required_settings = [
+                        'BlockPublicAcls',
+                        'IgnorePublicAcls',
+                        'BlockPublicPolicy',
+                        'RestrictPublicBuckets'
+                    ]
+
+                    missing_settings = []
+
+                    if account_bpa is not None:
+                        missing_settings = [
+                            setting
+                            for setting in required_settings
+                            if not (
+                                configuration.get(setting, False)
+                                or account_bpa.get(setting, False)
+                            )
+                        ]
+
+                    if missing_settings:
+                        finding = {
+                            'Name': bucket['Name'],
+                            'MissingSettings': missing_settings
+                        }
+
+                        if not bucket_bpa_configured:
+                            finding['Status'] = 'NotConfigured'
+
+                        public_access_block.append(finding)    
 
     except ClientError as e:
         errors.append(f"Could not list S3 buckets: {e}")
