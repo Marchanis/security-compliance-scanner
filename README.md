@@ -129,6 +129,13 @@ The values below are made up to show the format.
 
 Subject lines: `Security Findings`, `Inspection Errors`, or `Findings and Errors`.
 
+> **Two output formats.** The email uses the grouped names above (for example
+> `S3_Public_Policy`). The Lambda's return value, which is what
+> `aws lambda invoke` writes to `output.json`, uses each check's raw result,
+> grouped by check: `checking_iam`, `checking_ec2`, `checking_s3`, `checking_rds`.
+> For S3 the raw keys are `Public_bucket`, `Public_bucket_ACL` and
+> `Public_access_block`. `lambda_handler` renames them when it builds the email.
+
 ## Repository layout
 
 ```text
